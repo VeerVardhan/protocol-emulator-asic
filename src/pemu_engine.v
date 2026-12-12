@@ -583,7 +583,7 @@ module pemu_engine #(
             if (edge_hit) begin
                 stamp     <= edge_ctr;
                 edge_flag <= 1'b1;
-                edge_ctr  <= edge_period ? 16'd0 : edge_ctr + 16'd1;
+                edge_ctr  <= edge_period ? 16'd1 : edge_ctr + 16'd1;  // period: this clock counts as 1 of the next interval
             end else begin
                 edge_ctr  <= edge_ctr + 16'd1;
                 if (stamp_rd) edge_flag <= 1'b0;

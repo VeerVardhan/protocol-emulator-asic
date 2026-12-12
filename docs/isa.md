@@ -217,7 +217,7 @@ Bits are fed in wire order, so the same unit serves MSB-first and LSB-first prot
 
 ### 6.5 Edge timestamp unit
 
-A 16-bit counter increments every clock (not every tick). When window pin `EDGE_PIN` shows the edge chosen by `EDGE_MODE` (0 off, 1 rising, 2 falling, 3 both), compared with its value one clock earlier, then `STAMP` = counter and the edge flag is set. In period mode (`EDGE_PERIOD` = 1) the counter is also cleared, so `STAMP` holds the time between edges. `IN STAMP, n` reads it and clears the edge flag. If an edge and an `IN STAMP` happen in the same clock, the flag stays set.
+A 16-bit counter increments every clock (not every tick). When window pin `EDGE_PIN` shows the edge chosen by `EDGE_MODE` (0 off, 1 rising, 2 falling, 3 both), compared with its value one clock earlier, then `STAMP` = counter and the edge flag is set. In period mode (`EDGE_PERIOD` = 1) the counter restarts at 1 in the clock after the edge, so `STAMP` holds the exact number of clocks between two edges (saturating at 65535 is not provided: longer intervals wrap). `IN STAMP, n` reads it and clears the edge flag. If an edge and an `IN STAMP` happen in the same clock, the flag stays set.
 
 ### 6.6 Toolkit flags
 

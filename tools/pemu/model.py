@@ -417,7 +417,7 @@ class Engine:
         n["edge_prev"] = cur
         if hit:
             n["stamp"], n["edge_flag"] = self.edge_ctr, 1
-            n["edge_ctr"] = 0 if c.edge_period else (self.edge_ctr + 1) & M16
+            n["edge_ctr"] = 1 if c.edge_period else (self.edge_ctr + 1) & M16
         else:
             n["edge_ctr"] = (self.edge_ctr + 1) & M16
             if stamp_rd: n["edge_flag"] = 0

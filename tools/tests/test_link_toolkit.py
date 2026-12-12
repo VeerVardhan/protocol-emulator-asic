@@ -248,3 +248,44 @@ def test_usb_ls_rx_from_reference_and_crc_error():
     bad[30:] = [x ^ 1 for x in bad[30:]]       # one missing transition = one flipped bit
     b = run(bad)
     assert b.rx[1][-1] != 0x800D
+
+
+# ---------------------------------------------------------------------------
+# Edge timestamp unit and MATCH flag
+# ---------------------------------------------------------------------------
+def test_pulse_capture_measures_exact_widths():
+    """An NEC-IR-like burst pattern on GPIO 14: every high and low width must
+    come back exactly, in clocks, at full clock resolution."""
+    widths = [90, 45, 6, 6, 6, 17, 6, 6, 6, 17, 6]      # alternating low/high, ends low
+    wave = [1] * 30
+    level = 0
+    for w in widths:
+        wave += [level] * w
+        level ^= 1
+    wave += [1] * 50
+    b = Bench(line_in=wave)
+    b.h.load(1, prog("pulse_capture"), progbase=0,
+             shiftctrl=shiftctrl(autopush=1), pinctrl2=pinctrl2(winbase=14),
+             toolcfg=(0 << 12) | (1 << 15), edgectrl=3)
+    b.h.enable(0b10, restart=0b10)
+    b.service(len(wave))
+    # The first two stamps are not widths: the synchroniser's reset value 0
+    # makes a rising edge at start-up, then comes the idle time before the burst.
+    assert b.rx[1][2:] == widths
+
+
+def test_uart_rx_match_filters_bytes():
+    """Only bytes whose high nibble is 0xA pass (MATCH_MASK = 0xF000)."""
+    from pemu.peers import UartTx
+    data = [0xA1, 0x31, 0xAF, 0xB0, 0xA0]
+    tx = UartTx(clocks_per_bit=32, data=data)
+    h = ModelHost(pads=lambda chip: tx.step() << 14)
+    h.load(1, prog("uart_rx_match"), progbase=0, jmp_sel=1, clkdiv_int=4,
+           shiftctrl=shiftctrl(in_right=1), pinctrl2=pinctrl2(winbase=14),
+           match_val=0xA000, match_mask=0xF000)
+    h.enable(0b10, restart=0b10)
+    h.run(len(tx.levels) + 100)
+    got = []
+    while h.rx_level(1):
+        got.append(h.pop(1) >> 8)
+    assert got == [0xA1, 0xAF, 0xA0]
