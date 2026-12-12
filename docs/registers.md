@@ -27,7 +27,7 @@ A transaction starts with CS_n falling:
 2. Address byte.
 3. Data, 16 bits per register, MSB first. Writes take effect after each 16th bit. For reads, MISO carries the register value during the 16 bits that follow the address byte, and so on for each further word. Unless bit 6 is set, the address increments after each word.
 
-Reading an engine's FIFO register pops the RX FIFO when the read is captured (at the end of the address byte, or of the previous word in a burst). An empty RX FIFO reads as 0 and is not popped.
+Reading an engine's FIFO register samples the RX FIFO head when the word is captured (two clocks after the address byte, or after the previous word in a burst) and pops it only after all 16 bits of that word have been clocked out on MISO. A transfer aborted mid-word (CS_n raised early) therefore loses nothing. An empty RX FIFO reads as 0 and is not popped.
 
 ## 3. Register map
 

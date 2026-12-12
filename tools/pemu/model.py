@@ -96,7 +96,7 @@ class EngineCfg:
 class Engine:
     """One engine: architectural state + the per-clock next-state function."""
 
-    STATE = ("pc ir refetch x y isr osr isr_cnt osr_cnt delay exec_pend exec_reg "
+    STATE = ("pc ir refetch x y isr osr isr_cnt osr_cnt delay exec_pend "
              "irq_hold div_cnt div_acc crc crc_en stuff_en line_en run last err "
              "line edge_ctr stamp edge_flag edge_prev pins_out pins_oe tick_ge").split()
 
@@ -119,7 +119,7 @@ class Engine:
         self.x = self.y = self.isr = self.osr = 0
         self.isr_cnt, self.osr_cnt = 0, 16
         self.delay = 0
-        self.exec_pend, self.exec_reg = 0, 0
+        self.exec_pend = 0
         self.irq_hold = 0
         self.crc = self.cfg.crc_init & lomask(self.cfg.crc_lm1 + 1)
         self.crc_en = self.stuff_en = self.line_en = 0
@@ -184,7 +184,8 @@ class Engine:
             n["div_cnt"] = (self.div_cnt + 1) & M16
 
         # ---- decode ---------------------------------------------------------
-        ins = self.exec_reg if self.exec_pend else self.ir
+        ins = self.ir                         # holds imem[pc] or an EXEC'd instruction
+        exec_val, exec_load = self.ir, 0
         opc, dsf, f1, f2 = ins >> 13, (ins >> 8) & 31, (ins >> 5) & 7, ins & 31
         nbits = 16 if (f2 == 0 or f2 > 16) else f2
         ss = min(c.sideset_count, 5)
@@ -312,7 +313,7 @@ class Engine:
                                 poe = setbit(poe, (c.out_base + i) % 8, data >> i)
                         elif f1 == 5: redirect, jtarget = 1, data & 31
                         elif f1 == 6: n["isr"], n["isr_cnt"] = data, nbits
-                        elif f1 == 7: n["exec_reg"] = data
+                        elif f1 == 7: exec_val = data
             # -------------------------------------------------- PUSH / PULL
             elif opc == 4:
                 if not (f1 & 4):                                    # PUSH
@@ -345,7 +346,7 @@ class Engine:
                 elif f1 == 1: n["x"] = src
                 elif f1 == 2: n["y"] = src
                 elif f1 == 3: n["crc"] = src & crc_mask
-                elif f1 == 4: n["exec_reg"] = src
+                elif f1 == 4: exec_val = src
                 elif f1 == 5: redirect, jtarget = 1, src & 31
                 elif f1 == 6: n["isr"], n["isr_cnt"] = src, 0
                 else: n["osr"], n["osr_cnt"] = src, 0
@@ -385,7 +386,7 @@ class Engine:
             self.op_hist[opc] += 1 if complete else 0
             if complete:
                 if (opc == 3 and f1 == 7 and not stream_out) or (opc == 5 and f1 == 4):
-                    n["delay"], n["exec_pend"] = 0, 1
+                    n["delay"], n["exec_pend"], exec_load = 0, 1, 1
                 else:
                     n["delay"], n["exec_pend"] = dly, 0
 
@@ -398,11 +399,14 @@ class Engine:
         n["pc"] = jtarget if (complete and redirect) else pc_n
         n["refetch"] = int(bool(complete and redirect))
         if force is not None:
-            n["exec_pend"], n["exec_reg"] = 1, force & M16
+            n["exec_pend"], exec_val, exec_load = 1, force & M16, 1
 
         fetch_local = 0 if restart else (self.pc if self.refetch else pc_n)
         fetch_addr = (c.progbase + fetch_local) & 63
-        n["ir"] = imem[fetch_addr]
+        if restart: n["ir"] = imem[fetch_addr]
+        elif exec_load: n["ir"] = exec_val
+        elif n["exec_pend"]: n["ir"] = self.ir
+        else: n["ir"] = imem[fetch_addr]
         n["pins_out"], n["pins_oe"] = po, poe
 
         # ---- edge timestamp unit -------------------------------------------------

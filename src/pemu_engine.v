@@ -112,8 +112,7 @@ module pemu_engine #(
     reg [15:0] x, y, isr, osr;
     reg [4:0]  isr_cnt, osr_cnt;         // 0..16
     reg [4:0]  delay_cnt;
-    reg        exec_pend;                // next tick runs exec_reg, not ir
-    reg [15:0] exec_reg;
+    reg        exec_pend;                // ir holds an EXEC'd instruction, not imem[pc]
     reg        irq_hold;                 // IRQ SET+WAIT is waiting
     reg [15:0] div_cnt;
     reg [7:0]  div_acc;
@@ -204,7 +203,10 @@ module pemu_engine #(
                            ((tick && (delay_cnt == 5'd0) && !refetch) || (!en && exec_pend));
 
     // ---------------- instruction decode ----------------------------------
-    wire [15:0] ins   = exec_pend ? exec_reg : ir;
+    // The instruction register holds either the prefetched imem[pc] or an
+    // EXEC'd instruction (OUT/MOV EXEC, host INSTR), so decode never needs a
+    // multiplexer in front of it.
+    wire [15:0] ins   = ir;
     wire [2:0]  opc   = ins[15:13];
     wire [4:0]  dsf   = ins[12:8];
     wire [2:0]  f1    = ins[7:5];
@@ -229,7 +231,8 @@ module pemu_engine #(
     reg [4:0]  pc_n;          // next local PC, also drives the fetch address
     reg [4:0]  pc_reg_n;      // value stored in pc (differs on a redirect)
     reg        refetch_n;
-    reg [15:0] x_n, y_n, isr_n, osr_n, exec_reg_n, crc_n;
+    reg [15:0] x_n, y_n, isr_n, osr_n, exec_val, crc_n;
+    reg        exec_load;     // load exec_val into ir at the clock edge
     reg [4:0]  isr_cnt_n, osr_cnt_n, delay_n;
     reg        exec_pend_n, irq_hold_n;
     reg [7:0]  pins_out_n, pins_oe_n;
@@ -252,7 +255,7 @@ module pemu_engine #(
         // ---------- default: everything keeps its value ------------------
         x_n = x; y_n = y; isr_n = isr; osr_n = osr;
         isr_cnt_n = isr_cnt; osr_cnt_n = osr_cnt;
-        exec_reg_n = exec_reg; exec_pend_n = exec_pend;
+        exec_val = ir; exec_load = 1'b0; exec_pend_n = exec_pend;
         irq_hold_n = irq_hold; refetch_n = 1'b0;
         pins_out_n = pins_out; pins_oe_n = pins_oe;
         crc_n = crc; crc_en_n = crc_en; stuff_en_n = stuff_en; line_en_n = line_en;
@@ -414,7 +417,7 @@ module pemu_engine #(
                                       if (i < out_count) pins_oe_n[(out_base + i) % 8] = data[i];
                             3'd5: begin redirect = 1'b1; jtarget = data[4:0]; end
                             3'd6: begin isr_n = data; isr_cnt_n = nbits; end
-                            3'd7: begin exec_reg_n = data; end
+                            3'd7: begin exec_val = data; end
                             endcase
                         end
                     end
@@ -464,7 +467,7 @@ module pemu_engine #(
                 3'd1: x_n = src;
                 3'd2: y_n = src;
                 3'd3: crc_n = src & crc_mask;
-                3'd4: exec_reg_n = src;
+                3'd4: exec_val = src;
                 3'd5: begin redirect = 1'b1; jtarget = src[4:0]; end
                 3'd6: begin isr_n = src; isr_cnt_n = 5'd0; end
                 3'd7: begin osr_n = src; osr_cnt_n = 5'd0; end
@@ -513,7 +516,7 @@ module pemu_engine #(
             if (complete) begin
                 // EXEC-type instructions ignore their delay and arm exec_pend.
                 if ((opc == 3'b011 && f1 == 3'd7 && !stream_out) || (opc == 3'b101 && f1 == 3'd4)) begin
-                    delay_n = 5'd0; exec_pend_n = 1'b1;
+                    delay_n = 5'd0; exec_pend_n = 1'b1; exec_load = 1'b1;
                 end else begin
                     delay_n = dly;  exec_pend_n = 1'b0;
                 end
@@ -532,7 +535,7 @@ module pemu_engine #(
         refetch_n = complete && redirect;
 
         // ---------- host forced instruction overrides EXEC state ----------
-        if (force_valid) begin exec_pend_n = 1'b1; exec_reg_n = force_instr; end
+        if (force_valid) begin exec_pend_n = 1'b1; exec_val = force_instr; exec_load = 1'b1; end
     end
 
     // Prefetch address: on restart fetch local 0, during a refetch the
@@ -564,7 +567,7 @@ module pemu_engine #(
             pc <= 5'd0; refetch <= 1'b0;
             x <= 16'd0; y <= 16'd0; isr <= 16'd0; osr <= 16'd0;
             isr_cnt <= 5'd0; osr_cnt <= 5'd16; delay_cnt <= 5'd0;
-            exec_pend <= 1'b0; exec_reg <= 16'd0; irq_hold <= 1'b0;
+            exec_pend <= 1'b0; irq_hold <= 1'b0;
             crc <= crc_init & crc_mask; crc_en <= 1'b0; stuff_en <= 1'b0; line_en <= 1'b0;
             run <= 4'd0; last_bit <= 1'b1; stuff_err <= 1'b0; line_st <= 1'b1;
             edge_ctr <= 16'd0; stamp <= 16'd0; edge_flag <= 1'b0; edge_prev <= 1'b0;
@@ -572,7 +575,7 @@ module pemu_engine #(
             pc <= pc_reg_n; refetch <= refetch_n;
             x <= x_n; y <= y_n; isr <= isr_n; osr <= osr_n;
             isr_cnt <= isr_cnt_n; osr_cnt <= osr_cnt_n; delay_cnt <= delay_n;
-            exec_pend <= exec_pend_n; exec_reg <= exec_reg_n; irq_hold <= irq_hold_n;
+            exec_pend <= exec_pend_n; irq_hold <= irq_hold_n;
             crc <= crc_n; crc_en <= crc_en_n; stuff_en <= stuff_en_n; line_en <= line_en_n;
             run <= run_n; last_bit <= last_n; stuff_err <= err_n; line_st <= line_n;
             // ---- edge timestamp unit: counts every clock --------------------
@@ -587,8 +590,12 @@ module pemu_engine #(
             end
         end
 
-        // ---- instruction register: always loads the prefetched word -------
-        ir <= imem_rdata;
+        // ---- instruction register: an EXEC'd instruction, the same EXEC'd
+        //      instruction while it is still pending, or the prefetched word
+        if (rst || restart)     ir <= imem_rdata;
+        else if (exec_load)     ir <= exec_val;
+        else if (exec_pend_n)   ir <= ir;
+        else                    ir <= imem_rdata;
 
         // ---- pins: kept on RESTART, cleared only by reset --------------------
         if (rst) begin pins_out <= 8'd0; pins_oe <= 8'd0; end

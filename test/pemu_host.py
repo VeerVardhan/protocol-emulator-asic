@@ -28,6 +28,11 @@ class SpiHost:
         """GPIO 14..18 pad values that tests may want to drive (ui_in[7:3])."""
         return getattr(self, "gpio_in", 0) & 0x1F
 
+    def set_gpio_in(self, v):
+        """Drive GPIO 14..18 (ui_in[7:3]) without disturbing the SPI pins."""
+        self.gpio_in = v & 0x1F
+        self.dut.ui_in.value = self.ui | (self.gpio_in << 3)
+
     async def _xfer_bit(self, out_bit):
         """One SPI bit, mode 0: set MOSI, raise SCK (sample), lower SCK."""
         self._set(MOSI, out_bit)
@@ -86,3 +91,52 @@ async def load(spi, engine, prog, progbase=0, **cfg):
     cfg["progbase"] = progbase
     for name, val in cfg.items():
         await spi.write(base + regs[name], val)
+
+
+class ChipHost:
+    """Same API as tools/pemu/host.py ModelHost, over the real SPI link, so
+    the host procedures of the model tests carry over to the RTL unchanged."""
+
+    REGS = {"fifo": 0, "clkdiv_int": 1, "clkdiv_frac": 2, "execctrl": 3, "shiftctrl": 4,
+            "pinctrl": 5, "pinctrl2": 6, "progbase": 7, "instr": 8, "toolcfg": 9,
+            "crc_poly": 10, "crc_init": 11, "match_val": 12, "match_mask": 13,
+            "edgectrl": 14, "tstat": 15}
+
+    def __init__(self, spi):
+        self.spi = spi
+
+    def reg(self, engine, name):
+        return 0x40 + 16 * engine + self.REGS[name]
+
+    async def load(self, engine, prog, progbase=0, jmp_sel=0, **cfg):
+        await self.spi.write(0x80 + progbase, *prog.words)
+        cfg["execctrl"] = prog.execctrl(jmp_sel)
+        cfg["pinctrl2"] = (cfg.get("pinctrl2", 0) & ~7) | prog.sideset_count
+        cfg["progbase"] = progbase
+        for name, val in cfg.items():
+            await self.spi.write(self.reg(engine, name), val)
+
+    async def force(self, engine, *instrs):
+        for w in instrs:
+            await self.spi.write(self.reg(engine, "instr"), w)
+
+    async def enable(self, mask, restart=0):
+        await self.spi.write(0x02, mask | (restart << 4))
+
+    async def tstat(self, engine):
+        (v,) = await self.spi.read(self.reg(engine, "tstat"))
+        return v & 7, (v >> 4) & 7          # TX level, RX level
+
+    async def push(self, engine, word):
+        """Push one word once the TX FIFO has space."""
+        while (await self.tstat(engine))[0] >= 4:
+            pass
+        await self.spi.write(self.reg(engine, "fifo"), word, fixed=True)
+
+    async def pop_all(self, engine):
+        out = []
+        while True:
+            _, rx = await self.tstat(engine)
+            if rx == 0:
+                return out
+            out += await self.spi.read(self.reg(engine, "fifo"), rx, fixed=True)

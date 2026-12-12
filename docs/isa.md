@@ -30,7 +30,7 @@ This document is the contract between the RTL (`src/`), the golden model (`tools
 | ISR count | 0..16 | 0 |
 | OSR count | 0..16 | 16 (OSR starts empty) |
 | delay counter | 5 | 0 |
-| EXEC pending + EXEC register | 1 + 16 | 0 |
+| instruction register (prefetched `imem[PC]`, or the EXEC'd instruction while EXEC is pending) + EXEC pending | 16 + 1 | `imem[PROGBASE]`, 0 |
 | IRQ-wait flag | 1 | 0 |
 | refetch flag | 1 | 0 |
 | pin outputs, pin directions (window-relative) | 8 + 8 | 0 (kept on restart) |

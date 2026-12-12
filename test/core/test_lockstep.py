@@ -31,7 +31,7 @@ from pemu.model import Chip  # noqa: E402
 SIGNALS = {
     "pc": "pc", "ir": "ir", "refetch": "refetch", "x": "x", "y": "y", "isr": "isr",
     "osr": "osr", "isr_cnt": "isr_cnt", "osr_cnt": "osr_cnt", "delay_cnt": "delay",
-    "exec_pend": "exec_pend", "exec_reg": "exec_reg", "irq_hold": "irq_hold",
+    "exec_pend": "exec_pend", "irq_hold": "irq_hold",
     "div_cnt": "div_cnt", "div_acc": "div_acc", "crc": "crc", "crc_en": "crc_en",
     "stuff_en": "stuff_en", "line_en": "line_en", "run": "run", "last_bit": "last",
     "stuff_err": "err", "line_st": "line", "edge_ctr": "edge_ctr", "stamp": "stamp",
