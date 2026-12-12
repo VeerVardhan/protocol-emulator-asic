@@ -1,8 +1,0 @@
-strash
-dch -f
-map -D 25000
-topo
-buffer -p
-upsize -D 25000
-dnsize -D 25000
-stime -p
