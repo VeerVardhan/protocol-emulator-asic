@@ -19,10 +19,11 @@
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
   "CLOCK_PERIOD": 25,
 
-  "//": "PEMU: map for area. The default delay-driven ABC script inserted about",
-  "//": "270k um^2 of buffers chasing the clock target; the design is register- and",
-  "//": "mux-heavy, so area mapping plus resizer repair is the better trade.",
-  "SYNTH_STRATEGY": "AREA 0",
+  "//": "PEMU: custom ABC script (src/pemu_abc.script): one choice-based mapping",
+  "//": "pass against the 25 ns target, then light sizing. The default DELAY 4",
+  "//": "script added ~270k um^2 of buffers; AREA 0 ran for over an hour on this",
+  "//": "40k-gate flat design. This script maps it in about a minute at ~500k um^2.",
+  "SYNTH_ABC_STRATEGY_SCRIPT": "dir::pemu_abc.script",
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
