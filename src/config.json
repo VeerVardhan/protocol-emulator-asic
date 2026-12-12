@@ -19,7 +19,10 @@
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
-  "CLOCK_PERIOD": 25,
+  "//": "PEMU: first clean routed build (two-bank imem) reached 29.3 MHz at the",
+  "//": "slow corner (34.1 ns) and 46.5 MHz typical. 35 ns closes signoff with",
+  "//": "margin; tighten again once the long fetch/config paths are pipelined.",
+  "CLOCK_PERIOD": 35,
 
   "//": "PEMU: map for area. The default DELAY 4 script added ~270k um^2 of",
   "//": "buffers. AREA 0 gives the smallest netlist (~456k um^2 locally) and",
@@ -27,8 +30,8 @@
   "SYNTH_STRATEGY": "AREA 0",
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
