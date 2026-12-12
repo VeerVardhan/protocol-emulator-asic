@@ -173,7 +173,9 @@ class Engine:
         acc_sum = self.div_acc + c.clkdiv_frac
         period = (c.clkdiv_int or 65536) + (acc_sum >> 8)
         tick = en and self.div_cnt >= period - 1
-        exec_now = tick and self.delay == 0 and not self.refetch and not restart
+        # While disabled, a pending (host-forced) EXEC runs on the next clock.
+        exec_now = not restart and ((tick and self.delay == 0 and not self.refetch)
+                                    or (not en and self.exec_pend))
 
         n["delay"] = self.delay - 1 if (tick and self.delay != 0) else self.delay
         if tick:

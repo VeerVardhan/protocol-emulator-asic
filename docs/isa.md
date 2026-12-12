@@ -244,6 +244,7 @@ The engine keeps the current instruction in an instruction register. While execu
 * Every instruction takes exactly 1 tick plus its delay plus any stall ticks, including taken jumps.
 * `OUT PC` and `MOV PC` take their target from the data path. After one of them, the engine spends the next clock refetching and executes nothing in that clock. Delay counting is not affected. With divider 1.0 this adds one tick; with slower dividers it is usually hidden.
 * `OUT EXEC` / `MOV EXEC` and host-forced instructions execute on the next tick; the PC does not advance on the tick that executes them.
+* While an engine is disabled, a pending EXEC (normally one the host wrote to `INSTR`) executes on the next clock, without waiting for a tick. This is how the host sets pin levels, pin directions and the start PC (with a forced `JMP`) before enabling an engine, like `pio_sm_exec()` on a stopped RP2040 state machine.
 * Wrap: after the instruction at local address `WRAP_TOP` completes without jumping, the PC becomes `WRAP_BOTTOM`.
 
 ## 9. Not in PIO, and what is left out

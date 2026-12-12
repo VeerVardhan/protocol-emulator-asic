@@ -193,7 +193,12 @@ module pemu_engine #(
     wire        tick     = en && ({1'b0, div_cnt} >= period - 17'd1);
 
     // An instruction is evaluated on a tick with no pending delay or refetch.
-    wire        exec_now = tick && (delay_cnt == 5'd0) && !refetch && !restart;
+    // While the engine is disabled, a pending EXEC (from the host's INSTR
+    // register) runs on the next clock instead, like pio_sm_exec() on a
+    // stopped RP2040 state machine: this is how the host sets up pins and the
+    // start PC before enabling an engine.
+    wire        exec_now = !restart &&
+                           ((tick && (delay_cnt == 5'd0) && !refetch) || (!en && exec_pend));
 
     // ---------------- instruction decode ----------------------------------
     wire [15:0] ins   = exec_pend ? exec_reg : ir;
