@@ -23,7 +23,7 @@ module pemu_core (
     input  wire        bus_re,          // read strobe: pops the RX FIFO if addressed
     input  wire [7:0]  bus_addr,
     input  wire [15:0] bus_wdata,
-    output reg  [15:0] bus_rdata,       // combinational read data for bus_addr
+    output reg  [15:0] bus_rdata,       // data of the register addressed in the previous clock
     // ---------------- GPIO pads (GPIO 0..18, see docs/registers.md) --------
     input  wire [18:0] gpio_pad_in,     // raw pad inputs
     output reg  [18:0] gpio_pad_out,
@@ -256,49 +256,65 @@ module pemu_core (
     wire [3:0] rx_full_v  = {e_rx_lvl[3] == 3'd4, e_rx_lvl[2] == 3'd4, e_rx_lvl[1] == 3'd4, e_rx_lvl[0] == 3'd4};
     wire [3:0] rx_empty_v = {e_rx_lvl[3] == 3'd0, e_rx_lvl[2] == 3'd0, e_rx_lvl[1] == 3'd0, e_rx_lvl[0] == 3'd0};
 
+    // The read mux is split into two clocked stages so that it is not the
+    // critical path: stage 1 registers one candidate per address region
+    // (global, engine, instruction memory) selected by the low address bits;
+    // stage 2 picks the region with the registered address. bus_rdata is
+    // therefore the value of the register addressed one clock earlier. The
+    // SPI link only captures read data two clocks after setting the address,
+    // so this costs nothing. A FIFO read pops in the clock bus_re is high and
+    // returns the head as it was in the previous clock.
+    reg [15:0] rd_glob, rd_eng, rd_imem;
+    reg [1:0]  rd_region;                 // registered bus_addr[7:6]
+    always @(posedge clk) begin
+        rd_region <= bus_addr[7:6];
+        case (bus_addr[3:0])
+        4'h0: rd_glob <= (bus_addr[5:4] == 2'b00) ? 16'h5045 : 16'd0;
+        4'h1: rd_glob <= (bus_addr[5:4] == 2'b00) ? 16'h0100 : 16'd0;
+        4'h2: rd_glob <= {12'd0, ctrl_en};
+        4'h3: rd_glob <= {rx_empty_v, rx_full_v, tx_empty_v, tx_full_v};
+        4'h4: rd_glob <= {8'd0, irq_flags};
+        4'h5: rd_glob <= {8'd0, irq_en};
+        4'h6: rd_glob <= owner[15:0];
+        4'h7: rd_glob <= owner[31:16];
+        4'h8: rd_glob <= {10'd0, owner[37:32]};
+        4'h9: rd_glob <= {8'd0, od};
+        4'hA: rd_glob <= sync_bypass[15:0];
+        4'hB: rd_glob <= {13'd0, sync_bypass[18:16]};
+        4'hC: rd_glob <= gpio_val[15:0];
+        4'hD: rd_glob <= {13'd0, gpio_val[18:16]};
+        default: rd_glob <= 16'd0;
+        endcase
+        if (bus_addr[5:4] != 2'b00) rd_glob <= 16'd0;       // 0x10..0x3F are unused
+        case (eng_reg)
+        4'h0: rd_eng <= e_rx_rdata[eng_sel];
+        4'h1: rd_eng <= r_clkdiv_int[eng_sel];
+        4'h2: rd_eng <= {8'd0, r_clkdiv_frac[eng_sel]};
+        4'h3: rd_eng <= r_execctrl[eng_sel];
+        4'h4: rd_eng <= r_shiftctrl[eng_sel];
+        4'h5: rd_eng <= r_pinctrl[eng_sel];
+        4'h6: rd_eng <= {2'd0, r_pinctrl2[eng_sel]};
+        4'h7: rd_eng <= {10'd0, r_progbase[eng_sel]};
+        4'h8: rd_eng <= {11'd0, e_pc[eng_sel]};
+        4'h9: rd_eng <= r_toolcfg[eng_sel];
+        4'hA: rd_eng <= r_crc_poly[eng_sel];
+        4'hB: rd_eng <= r_crc_init[eng_sel];
+        4'hC: rd_eng <= r_match_val[eng_sel];
+        4'hD: rd_eng <= r_match_mask[eng_sel];
+        4'hE: rd_eng <= {14'd0, r_edgectrl[eng_sel]};
+        4'hF: rd_eng <= {e_tstat[eng_sel][7:5], e_tstat[eng_sel][4:0],
+                         1'b0, e_rx_lvl[eng_sel], 1'b0, e_tx_lvl[eng_sel]};
+        endcase
+        rd_imem <= imem[bus_addr[5:0]];
+    end
+
     always @* begin
-        bus_rdata = 16'd0;
-        if (sel_glob) begin
-            case (bus_addr[3:0])
-            4'h0: bus_rdata = 16'h5045;
-            4'h1: bus_rdata = 16'h0100;
-            4'h2: bus_rdata = {12'd0, ctrl_en};
-            4'h3: bus_rdata = {rx_empty_v, rx_full_v, tx_empty_v, tx_full_v};
-            4'h4: bus_rdata = {8'd0, irq_flags};
-            4'h5: bus_rdata = {8'd0, irq_en};
-            4'h6: bus_rdata = owner[15:0];
-            4'h7: bus_rdata = owner[31:16];
-            4'h8: bus_rdata = {10'd0, owner[37:32]};
-            4'h9: bus_rdata = {8'd0, od};
-            4'hA: bus_rdata = sync_bypass[15:0];
-            4'hB: bus_rdata = {13'd0, sync_bypass[18:16]};
-            4'hC: bus_rdata = gpio_val[15:0];
-            4'hD: bus_rdata = {13'd0, gpio_val[18:16]};
-            default: ;
-            endcase
-        end else if (sel_eng) begin
-            case (eng_reg)
-            4'h0: bus_rdata = e_rx_rdata[eng_sel];
-            4'h1: bus_rdata = r_clkdiv_int[eng_sel];
-            4'h2: bus_rdata = {8'd0, r_clkdiv_frac[eng_sel]};
-            4'h3: bus_rdata = r_execctrl[eng_sel];
-            4'h4: bus_rdata = r_shiftctrl[eng_sel];
-            4'h5: bus_rdata = r_pinctrl[eng_sel];
-            4'h6: bus_rdata = {2'd0, r_pinctrl2[eng_sel]};
-            4'h7: bus_rdata = {10'd0, r_progbase[eng_sel]};
-            4'h8: bus_rdata = {11'd0, e_pc[eng_sel]};
-            4'h9: bus_rdata = r_toolcfg[eng_sel];
-            4'hA: bus_rdata = r_crc_poly[eng_sel];
-            4'hB: bus_rdata = r_crc_init[eng_sel];
-            4'hC: bus_rdata = r_match_val[eng_sel];
-            4'hD: bus_rdata = r_match_mask[eng_sel];
-            4'hE: bus_rdata = {14'd0, r_edgectrl[eng_sel]};
-            4'hF: bus_rdata = {e_tstat[eng_sel][7:5], e_tstat[eng_sel][4:0],
-                               1'b0, e_rx_lvl[eng_sel], 1'b0, e_tx_lvl[eng_sel]};
-            endcase
-        end else if (sel_imem) begin
-            bus_rdata = imem[bus_addr[5:0]];
-        end
+        case (rd_region)
+        2'b00:   bus_rdata = rd_glob;
+        2'b01:   bus_rdata = rd_eng;
+        2'b10:   bus_rdata = rd_imem;
+        default: bus_rdata = 16'd0;
+        endcase
     end
 
 endmodule

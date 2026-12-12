@@ -117,6 +117,7 @@ module pemu_engine #(
     reg        irq_hold;                 // IRQ SET+WAIT is waiting
     reg [15:0] div_cnt;
     reg [7:0]  div_acc;
+    reg        tick_ge;                  // div_cnt >= period - 1, precomputed
     // FIFOs: 4 entries each, read/write pointers and a level counter
     reg [15:0] txf [0:3];
     reg [15:0] rxf [0:3];
@@ -187,10 +188,12 @@ module pemu_engine #(
     wire        jmp_cond = (jmp_sel == 3'd0) ? win_in[jmp_pin] : tflags[jmp_sel - 3'd1];
 
     // Clock divider: does this clock produce a tick?
+    // The comparison "div_cnt >= period - 1" is computed one clock ahead
+    // (tick_ge, see the register block) because it is a long carry chain and
+    // 'tick' gates every instruction: computing it here would put the chain
+    // at the start of the critical path.
     wire [8:0]  acc_sum  = {1'b0, div_acc} + {1'b0, clkdiv_frac};
-    wire [16:0] period   = ((clkdiv_int == 16'd0) ? 17'd65536 : {1'b0, clkdiv_int})
-                           + {16'd0, acc_sum[8]};
-    wire        tick     = en && ({1'b0, div_cnt} >= period - 17'd1);
+    wire        tick     = en && tick_ge;
 
     // An instruction is evaluated on a tick with no pending delay or refetch.
     // While the engine is disabled, a pending EXEC (from the host's INSTR
@@ -536,6 +539,15 @@ module pemu_engine #(
     // redirected PC, otherwise the computed next PC.
     assign fetch_addr = progbase + {1'b0, (restart ? 5'd0 : (refetch ? pc : pc_n))};
 
+    // Next divider state including reset / DIV_RESTART / RESTART, and the
+    // tick comparison for that state (uses the configuration of this clock).
+    wire [15:0] dcn = (rst || div_restart) ? 16'd0 : (restart ? div_cnt : div_cnt_n);
+    wire [7:0]  dan = (rst || div_restart) ? 8'd0  : (restart ? div_acc : div_acc_n);
+    wire [8:0]  acc_sum_n = {1'b0, dan} + {1'b0, clkdiv_frac};
+    wire [16:0] period_n  = ((clkdiv_int == 16'd0) ? 17'd65536 : {1'b0, clkdiv_int})
+                            + {16'd0, acc_sum_n[8]};
+    wire        tick_ge_n = ({1'b0, dcn} >= period_n - 17'd1);
+
     // =====================================================================
     // Register block
     // =====================================================================
@@ -583,8 +595,9 @@ module pemu_engine #(
         else if (!restart) begin pins_out <= pins_out_n; pins_oe <= pins_oe_n; end
 
         // ---- clock divider: reset by reset or DIV_RESTART --------------------
-        if (rst || div_restart) begin div_cnt <= 16'd0; div_acc <= 8'd0; end
-        else if (!restart) begin div_cnt <= div_cnt_n; div_acc <= div_acc_n; end
+        div_cnt <= dcn;
+        div_acc <= dan;
+        tick_ge <= tick_ge_n;
 
         // ---- FIFOs: host side and engine side in the same clock -------------
         if (rst || flush) begin

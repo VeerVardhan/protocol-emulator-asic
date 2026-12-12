@@ -36,7 +36,7 @@ SIGNALS = {
     "stuff_en": "stuff_en", "line_en": "line_en", "run": "run", "last_bit": "last",
     "stuff_err": "err", "line_st": "line", "edge_ctr": "edge_ctr", "stamp": "stamp",
     "edge_flag": "edge_flag", "edge_prev": "edge_prev", "pins_out": "pins_out",
-    "pins_oe": "pins_oe", "tx_lvl": "tx_lvl", "rx_lvl": "rx_lvl",
+    "pins_oe": "pins_oe", "tx_lvl": "tx_lvl", "rx_lvl": "rx_lvl", "tick_ge": "tick_ge",
 }
 
 
@@ -109,10 +109,11 @@ async def run_lockstep(dut, seed, cycles):
 
     pads = 0
     cyc = 0
+    prev_read = None
 
     async def one_clock(we=0, re=0, addr=0, data=0, pads_in=0, check=True):
         """Drive one bus access + pads, clock RTL and model, compare."""
-        nonlocal cyc
+        nonlocal cyc, prev_read
         dut.bus_we.value = we
         dut.bus_re.value = re
         dut.bus_addr.value = addr
@@ -123,15 +124,18 @@ async def run_lockstep(dut, seed, cycles):
         elif re:
             chip.read_req(addr)
         await ReadOnly()
-        compare_read = check and (re or rng.random() < 0.1)
+        # bus_rdata is registered: in this clock it shows the register that was
+        # addressed in the previous clock, with the state of that clock.
+        compare_read = check and prev_read is not None and (prev_read[0] or rng.random() < 0.1)
         rtl_rdata = int(dut.bus_rdata.value) if compare_read else 0
-        exp = chip.read_value(addr)
+        if compare_read:
+            assert rtl_rdata == prev_read[2], \
+                f"cycle {cyc}: read {prev_read[1]:#x} RTL {rtl_rdata:#x} model {prev_read[2]:#x}"
+        prev_read = (re, addr, chip.read_value(addr))
         await RisingEdge(dut.clk)
         chip.clock(pads_in)
         await FallingEdge(dut.clk)
         cyc += 1
-        if compare_read:
-            assert rtl_rdata == exp, f"cycle {cyc}: read {addr:#x} RTL {rtl_rdata:#x} model {exp:#x}"
         if check:
             compare(dut, chip, cyc)
 

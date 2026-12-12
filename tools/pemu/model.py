@@ -98,7 +98,7 @@ class Engine:
 
     STATE = ("pc ir refetch x y isr osr isr_cnt osr_cnt delay exec_pend exec_reg "
              "irq_hold div_cnt div_acc crc crc_en stuff_en line_en run last err "
-             "line edge_ctr stamp edge_flag edge_prev pins_out pins_oe").split()
+             "line edge_ctr stamp edge_flag edge_prev pins_out pins_oe tick_ge").split()
 
     def __init__(self, eid):
         self.id = eid
@@ -106,6 +106,7 @@ class Engine:
         self.txf, self.rxf = [], []          # FIFOs as Python lists (head = [0])
         self.pins_out = self.pins_oe = 0
         self.div_cnt = self.div_acc = 0
+        self.tick_ge = 1                     # reset: div_cnt 0, CLKDIV 1.0
         self.ir = 0
         self.stats_exec = 0                  # completed instructions (coverage)
         self.op_hist = [0] * 8               # completed instructions per opcode
@@ -171,8 +172,7 @@ class Engine:
 
         # ---- clock divider ------------------------------------------------
         acc_sum = self.div_acc + c.clkdiv_frac
-        period = (c.clkdiv_int or 65536) + (acc_sum >> 8)
-        tick = en and self.div_cnt >= period - 1
+        tick = bool(en and self.tick_ge)     # comparison precomputed in commit()
         # While disabled, a pending (host-forced) EXEC runs on the next clock.
         exec_now = not restart and ((tick and self.delay == 0 and not self.refetch)
                                     or (not en and self.exec_pend))
@@ -436,6 +436,11 @@ class Engine:
                 setattr(self, k, n[k])
         if div_restart:
             self.div_cnt = self.div_acc = 0
+        # Precompute 'div_cnt >= period - 1' for the next clock, with this
+        # clock's configuration (like tick_ge in the RTL).
+        c = self.cfg
+        period = (c.clkdiv_int or 65536) + ((self.div_acc + c.clkdiv_frac) >> 8)
+        self.tick_ge = int(self.div_cnt >= period - 1)
         # FIFOs: engine side and host side in the same clock.
         if flush:
             self.txf, self.rxf = [], []
