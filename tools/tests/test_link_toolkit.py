@@ -54,8 +54,8 @@ class Bench:
         self.loop = loop                      # copy GPIO 8 to GPIO 14
         self.t = 0
         self.h = ModelHost(pads=self._pads)
-        self.tx_queue = {0: [], 1: []}
-        self.rx = {0: [], 1: []}
+        self.tx_queue = {0: [], 2: []}
+        self.rx = {0: [], 2: []}
 
     def _pads(self, chip):
         out = chip.pad_out
@@ -71,7 +71,7 @@ class Bench:
     def service(self, clocks):
         h = self.h
         for _ in range(clocks):
-            for e in (0, 1):
+            for e in (0, 2):
                 if self.tx_queue[e] and len(h.chip.engines[e].txf) < 4:
                     h.push(e, self.tx_queue[e].pop(0))
                 if h.rx_level(e):
@@ -88,7 +88,7 @@ def setup_can(b, tx=True, rx=True):
                pinctrl2=pinctrl2(winbase=8), **CAN_CFG)
         h.force(0, SET_PINDIRS | 1)          # GPIO 8 is an output
     if rx:
-        h.load(1, prog("can_rx"), progbase=32, jmp_sel=2,
+        h.load(2, prog("can_rx"), progbase=32, jmp_sel=2,
                shiftctrl=shiftctrl(autopush=1, in_right=0),
                pinctrl2=pinctrl2(in_base=0, winbase=14), **CAN_CFG)
 
@@ -111,22 +111,22 @@ CAN_FRAMES = [(0x123, [0xDE, 0xAD, 0xBE, 0xEF]),
 @pytest.mark.parametrize("ident,data", CAN_FRAMES)
 def test_can_tx_waveform_and_loopback_rx(ident, data):
     """Engine 0 sends a CAN frame on GPIO 8; the waveform must equal the
-    reference stuffed bit stream; engine 1 receives it on GPIO 14 (loopback)
+    reference stuffed bit stream; engine 2 receives it on GPIO 14 (loopback)
     and must return the frame bits with a zero CRC residue."""
     b = Bench(loop=True)
     setup_can(b)
     frame = ref.can_frame_bits(ident, data)
     exp_words, m = can_rx_expected(frame)
-    b.tx_queue[1] = [m - 1]
+    b.tx_queue[2] = [m - 1]
     b.tx_queue[0] = [len(frame) - 1] + ref.pack_msb(frame)
-    b.h.enable(0b11, restart=0b11)
+    b.h.enable(0b101, restart=0b101)
     wire = ref.can_wire_bits(ident, data)
     b.service(CPB * (len(wire) + 30) + 200)
     got, _ = ref.sample_bits(b.levels, CPB, len(wire) + 10)
     assert got[:len(wire)] == wire, "TX waveform differs from the reference"
     assert got[len(wire):] == [1] * 10, "recessive after the CRC"
-    assert b.rx[1] == exp_words
-    assert not (b.h.chip.engines[1].err), "no stuff error on a good frame"
+    assert b.rx[2] == exp_words
+    assert not (b.h.chip.engines[2].err), "no stuff error on a good frame"
 
 
 def test_can_rx_detects_bit_error_and_stuff_error():
@@ -141,19 +141,19 @@ def test_can_rx_detects_bit_error_and_stuff_error():
     def run(wire_bits):
         b = Bench(line_in=ref.levels_to_wave(wire_bits, CPB))
         setup_can(b, tx=False)
-        b.tx_queue[1] = [m - 1]
-        b.h.enable(0b10, restart=0b10)
+        b.tx_queue[2] = [m - 1]
+        b.h.enable(0b100, restart=0b100)
         b.service(CPB * (len(wire_bits) + 30))
         return b
 
     good = run(wire)
-    assert good.rx[1] == exp_words and not good.h.chip.engines[1].err
+    assert good.rx[2] == exp_words and not good.h.chip.engines[2].err
 
     bad = list(wire)
     k = 25                                     # a bit inside the data field
     bad[k] ^= 1
     b = run(bad)
-    assert b.rx[1][-1] != 0, "corrupted frame must leave a non-zero CRC"
+    assert b.rx[2][-1] != 0, "corrupted frame must leave a non-zero CRC"
 
     stuffed_err = list(wire)
     # find the first stuff bit and replace it with the wrong value
@@ -167,7 +167,7 @@ def test_can_rx_detects_bit_error_and_stuff_error():
     assert idx is not None
     stuffed_err[idx] ^= 1
     b = run(stuffed_err)
-    assert b.h.chip.engines[1].err == 1, "wrong stuff bit must set STUFF_ERR"
+    assert b.h.chip.engines[2].err == 1, "wrong stuff bit must set STUFF_ERR"
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def setup_usb(b, tx=True, rx=True):
                pinctrl2=pinctrl2(winbase=8), **USB_CFG)
         h.force(0, SET_PINDIRS | 3)          # GPIO 8 (VO) and 9 (SE0) are outputs
     if rx:
-        h.load(1, prog("usb_ls_rx"), progbase=32, jmp_sel=2,
+        h.load(2, prog("usb_ls_rx"), progbase=32, jmp_sel=2,
                shiftctrl=shiftctrl(autopush=1, in_right=1),
                pinctrl2=pinctrl2(in_base=0, winbase=14), **USB_CFG)
 
@@ -211,22 +211,22 @@ USB_PACKETS = [(0x3, [0x01, 0x02, 0x03, 0x04]),           # DATA0
 @pytest.mark.parametrize("pid,data", USB_PACKETS)
 def test_usb_ls_tx_waveform_and_loopback_rx(pid, data):
     """Engine 0 sends a USB LS DATA packet; VO must match the reference NRZI
-    + stuffed levels, then SE0 for two bit times and J; engine 1 receives on
+    + stuffed levels, then SE0 for two bit times and J; engine 2 receives on
     loopback and returns PID, payload, CRC and the CRC16 residue 0x800D."""
     b = Bench(loop=True)
     setup_usb(b)
     exp_words, m = usb_rx_expected(pid, data)
-    b.tx_queue[1] = [m - 1]
+    b.tx_queue[2] = [m - 1]
     b.tx_queue[0] = usb_tx_words(pid, data)
-    b.h.enable(0b11, restart=0b11)
+    b.h.enable(0b101, restart=0b101)
     lv = ref.usb_line_levels(pid, data)
     b.service(CPB * (len(lv) + 20) + 200)
     got, start = ref.sample_bits(b.levels, CPB, len(lv))
     assert got == lv, "VO waveform differs from the reference"
     se0, _ = ref.sample_bits(b.se0, CPB, len(lv) + 4, start=start)
     assert se0 == [0] * len(lv) + [1, 1, 0, 0], "EOP = SE0, SE0, J"
-    assert b.rx[1] == exp_words
-    assert not b.h.chip.engines[1].err
+    assert b.rx[2] == exp_words
+    assert not b.h.chip.engines[2].err
 
 
 def test_usb_ls_rx_from_reference_and_crc_error():
@@ -237,17 +237,17 @@ def test_usb_ls_rx_from_reference_and_crc_error():
     def run(levels):
         b = Bench(line_in=ref.levels_to_wave(levels, CPB))
         setup_usb(b, tx=False)
-        b.tx_queue[1] = [m - 1]
-        b.h.enable(0b10, restart=0b10)
+        b.tx_queue[2] = [m - 1]
+        b.h.enable(0b100, restart=0b100)
         b.service(CPB * (len(levels) + 30))
         return b
 
     good = run(lv)
-    assert good.rx[1] == exp_words
+    assert good.rx[2] == exp_words
     bad = list(lv)
     bad[30:] = [x ^ 1 for x in bad[30:]]       # one missing transition = one flipped bit
     b = run(bad)
-    assert b.rx[1][-1] != 0x800D
+    assert b.rx[2][-1] != 0x800D
 
 
 # ---------------------------------------------------------------------------
@@ -264,14 +264,14 @@ def test_pulse_capture_measures_exact_widths():
         level ^= 1
     wave += [1] * 50
     b = Bench(line_in=wave)
-    b.h.load(1, prog("pulse_capture"), progbase=0,
+    b.h.load(2, prog("pulse_capture"), progbase=32,
              shiftctrl=shiftctrl(autopush=1), pinctrl2=pinctrl2(winbase=14),
              toolcfg=(0 << 12) | (1 << 15), edgectrl=3)
-    b.h.enable(0b10, restart=0b10)
+    b.h.enable(0b100, restart=0b100)
     b.service(len(wave))
     # The first two stamps are not widths: the synchroniser's reset value 0
     # makes a rising edge at start-up, then comes the idle time before the burst.
-    assert b.rx[1][2:] == widths
+    assert b.rx[2][2:] == widths
 
 
 def test_uart_rx_match_filters_bytes():

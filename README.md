@@ -15,7 +15,7 @@ the chip was designed.
 | 4 engines | PIO-compatible instruction set (pioasm programs assemble unchanged), 16-bit data path, 4-deep TX/RX FIFOs, 16.8 fractional clock divider, 8-pin window anywhere on the 19 GPIOs |
 | Prefetch stage | Instruction register with same-cycle next-PC fetch: jumps cost nothing, one instruction per tick |
 | Link-layer toolkit (per engine) | Serial CRC (1-16 bits, any polynomial), bit stuffing / destuffing (CAN and USB styles), NRZI line coding, edge timestamp unit, MATCH flag |
-| Shared instruction memory | 64 x 16-bit words, position-independent programs |
+| Instruction memory | 64 x 16-bit words in two 32-word banks (engines 0-1 and 2-3), position-independent programs |
 | Host link | SPI target (mode 0), register map in [docs/registers.md](docs/registers.md) |
 
 The instruction set is specified in [docs/isa.md](docs/isa.md).

@@ -402,7 +402,8 @@ class Engine:
             n["exec_pend"], exec_val, exec_load = 1, force & M16, 1
 
         fetch_local = 0 if restart else (self.pc if self.refetch else pc_n)
-        fetch_addr = (c.progbase + fetch_local) & 63
+        # Banked imem: engines 0-1 read bank 0 (words 0-31), 2-3 bank 1 (32-63).
+        fetch_addr = ((self.id >> 1) << 5) | ((c.progbase + fetch_local) & 31)
         if restart: n["ir"] = imem[fetch_addr]
         elif exec_load: n["ir"] = exec_val
         elif n["exec_pend"]: n["ir"] = self.ir

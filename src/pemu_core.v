@@ -70,8 +70,12 @@ module pemu_core (
     wire [3:0]  flush       = ctrl_wr ? bus_wdata[15:12] : 4'd0;
 
     // =====================================================================
-    // Instruction memory: 64 x 16, one write port, NE+1 read ports.
-    // Flip-flops for now; a latch version is an area option (feasibility).
+    // Instruction memory: 64 x 16 in two banks of 32 words.
+    //   Bank 0 (imem 0x80-0x9F) serves engines 0 and 1, bank 1 (0xA0-0xBF)
+    //   serves engines 2 and 3. Each engine's read port is a 32:1 mux over
+    //   its own bank only, which halves the long fetch wires that made the
+    //   shared 64-word version hard to route on 4 metal layers. The host can
+    //   still read and write all 64 words.
     // =====================================================================
     reg  [15:0] imem [0:63];
     wire [5:0]  fetch_addr [0:NE-1];
@@ -147,7 +151,7 @@ module pemu_core (
             .edge_mode(r_edgectrl[g]),
             .crc_poly(r_crc_poly[g]), .crc_init(r_crc_init[g]),
             .match_val(r_match_val[g]), .match_mask(r_match_mask[g]),
-            .fetch_addr(fetch_addr[g]), .imem_rdata(imem[fetch_addr[g]]),
+            .fetch_addr(fetch_addr[g]), .imem_rdata(imem[(g / 2) * 32 + fetch_addr[g][4:0]]),  // bank = engine / 2
             .force_valid(force_v), .force_instr(bus_wdata),
             .tx_push(tx_push), .tx_wdata(bus_wdata),
             .rx_pop(rx_pop), .rx_rdata(e_rx_rdata[g]),

@@ -63,7 +63,7 @@ All registers are 16 bits. Unused bits read 0.
 | 0x4 | `SHIFTCTRL` | RW | [0] `AUTOPUSH`, [1] `AUTOPULL`, [2] `IN_SHIFTDIR` (1 = right), [3] `OUT_SHIFTDIR` (1 = right), [7:4] `PUSH_THRESH` (0 = 16), [11:8] `PULL_THRESH` (0 = 16), [14:12] `STATUS_N` | 0x000C |
 | 0x5 | `PINCTRL` | RW | [2:0] `OUT_BASE`, [6:3] `OUT_COUNT` (0 to 8), [9:7] `SET_BASE`, [12:10] `SET_COUNT` (0 to 5), [15:13] `SIDESET_BASE` | 0 |
 | 0x6 | `PINCTRL2` | RW | [2:0] `SIDESET_COUNT` (0 to 5), [5:3] `IN_BASE`, [8:6] `JMP_PIN`, [13:9] `WINBASE` | 0 |
-| 0x7 | `PROGBASE` | RW | [5:0] physical address of local address 0 | 0 |
+| 0x7 | `PROGBASE` | RW | [5:0] address of local address 0; only [4:0] is used for fetching, inside the engine's bank (engines 0-1: words 0-31, engines 2-3: words 32-63), so writing the physical address 0-63 of the program works | 0 |
 | 0x8 | `INSTR` | W: execute now / R: local PC | 16-bit instruction / [4:0] PC | – |
 | 0x9 | `TOOLCFG` | RW | [3:0] `CRC_LEN - 1`, [4] `CRC_ALIGN`, [6:5] `LINE_MODE` (1 NRZI, 2 NRZI-1), [9:7] `STUFF_LIMIT` (0 = 8), [10] `STUFF_MODE` (0 polarity, 1 equal), [11] `STUFF_POL`, [14:12] `EDGE_PIN`, [15] `EDGE_PERIOD` | 0 |
 | 0xA | `CRC_POLY` | RW | polynomial without the top bit | 0 |

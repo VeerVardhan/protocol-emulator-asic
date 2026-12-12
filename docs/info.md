@@ -4,7 +4,7 @@ Datasheet page for Tiny Tapeout. The full specification is in docs/isa.md and do
 
 ## How it works
 
-PEMU is a programmable protocol emulator. Four identical engines, inspired by the RP2040 PIO, run small programs from a shared 64-word instruction memory. Each engine moves bits between 16-bit shift registers and an 8-pin window of the chip's 19 GPIOs at exact clock cycles, and exchanges 16-bit words with the host through 4-deep FIFOs.
+PEMU is a programmable protocol emulator. Four identical engines, inspired by the RP2040 PIO, run small programs from a 64-word instruction memory split into two 32-word banks, each shared by a pair of engines. Each engine moves bits between 16-bit shift registers and an 8-pin window of the chip's 19 GPIOs at exact clock cycles, and exchanges 16-bit words with the host through 4-deep FIFOs.
 
 The instruction set is a superset of PIO, so unmodified PIO programs such as `uart_tx`, `spi` and `i2c` from pico-examples assemble and run. On top of that, every engine has a link-layer toolkit: a programmable CRC (any polynomial up to 16 bits), a bit stuffer and destuffer, an NRZI line coder, an edge timestamp counter and a pattern matcher. These make link layers such as USB low-speed and CAN possible in software.
 

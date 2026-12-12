@@ -1,6 +1,6 @@
 # PEMU instruction set, version 1
 
-PEMU is a programmable protocol emulator. It has four identical **engines**. Each engine runs a small program from a shared 64-word instruction memory, moves bits between shift registers and pins at exact clock cycles, and exchanges 16-bit words with the host through FIFOs.
+PEMU is a programmable protocol emulator. It has four identical **engines**. Each engine runs a small program from a 64-word instruction memory in two 32-word banks (each shared by two engines), moves bits between shift registers and pins at exact clock cycles, and exchanges 16-bit words with the host through FIFOs.
 
 The instruction set is a superset of the RP2040 PIO instruction set, with three differences:
 
@@ -18,7 +18,7 @@ This document is the contract between the RTL (`src/`), the golden model (`tools
 | tick | A clock in which the engine's clock divider fires. Instructions execute on ticks. With divider 1.0, every clock is a tick. |
 | window | The 8 GPIOs an engine can see, `GPIO[(WINBASE + i) mod 32]` for `i = 0..7`. GPIOs 19 to 31 do not exist: they read as 0 and writes to them are ignored. |
 | local address | A 5-bit instruction address inside an engine's program, 0 to 31. |
-| physical address | `(PROGBASE + local) mod 64`, the word actually read from instruction memory. Programs are therefore position independent. |
+| physical address | `32 * bank + ((PROGBASE + local) mod 32)`, the word actually read from instruction memory, where `bank` = engine number / 2: engines 0 and 1 run from words 0-31, engines 2 and 3 from words 32-63. Programs are position independent within a bank. |
 
 ## 2. Engine state
 

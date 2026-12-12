@@ -43,7 +43,7 @@ def record_trace(make_bench, setup, tx_words, rx_words, enable, clocks):
         return r
     b.h.tick = tick
     setup(b)
-    b.tx_queue[0], b.tx_queue[1] = list(tx_words), list(rx_words)
+    b.tx_queue[0], b.tx_queue[2] = list(tx_words), list(rx_words)
     b.h.enable(enable, restart=enable)
     b.service(clocks)
     return trace, b
@@ -100,8 +100,8 @@ async def can_loopback(dut):
     _, m = demo.can_rx_expected(frame)
     trace, b = record_trace(lambda: demo.Bench(loop=True), demo.setup_can,
                             [len(frame) - 1] + demo.ref.pack_msb(frame), [m - 1],
-                            0b11, demo.CPB * (len(frame) + 60))
-    assert b.rx[1] == demo.can_rx_expected(frame)[0], "trace must hold a complete good frame"
+                            0b101, demo.CPB * (len(frame) + 60))
+    assert b.rx[2] == demo.can_rx_expected(frame)[0], "trace must hold a complete good frame"
     await replay(dut, trace)
 
 
@@ -111,6 +111,6 @@ async def usb_ls_loopback(dut):
     _, m = demo.usb_rx_expected(pid, data)
     trace, b = record_trace(lambda: demo.Bench(loop=True), demo.setup_usb,
                             demo.usb_tx_words(pid, data), [m - 1],
-                            0b11, demo.CPB * (len(data) * 8 + 80))
-    assert b.rx[1] == demo.usb_rx_expected(pid, data)[0], "trace must hold a complete good packet"
+                            0b101, demo.CPB * (len(data) * 8 + 80))
+    assert b.rx[2] == demo.usb_rx_expected(pid, data)[0], "trace must hold a complete good packet"
     await replay(dut, trace)
